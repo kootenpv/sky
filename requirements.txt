@@ -2,3 +2,7 @@ beautifulsoup4
 lxml
 nltk
 tldextract
+requests
+gql[all]
+websockets
+tornado
