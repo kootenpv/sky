@@ -1,20 +1,177 @@
 <html>
+<head>
+    {% include "head.html" %}
+</head>
+<body>
+    <div class="container">
+        <div class="chat-window">
+            <div class="messages" id="message-log">
+                <div class="message bot">
+                    Hello! I am your AI harm reduction peer. What substance would you like to know about?
+                </div>
+            </div>
+            <div class="message-input">
+                <input type="text" id="substance-input" placeholder="Type a substance name...">
+                <button id="send-button"><i class="fas fa-paper-plane"></i></button>
+                <button id="voice-button"><i class="fas fa-microphone"></i></button>
+            </div>
+        </div>
+    </div>
 
-   {% include "head.html" %}
+    <script>
+        const messageLog = document.getElementById('message-log');
+        const substanceInput = document.getElementById('substance-input');
+        const sendButton = document.getElementById('send-button');
+        const voiceButton = document.getElementById('voice-button');
 
-    {% import json %}
-   <body>
-<div class="overlay"></div>
-     {% include "menu.html" %}
+        sendButton.addEventListener('click', sendMessage);
+        substanceInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
 
-     <div class="mycontainer" style="margin-top:70px">
+        function sendMessage() {
+            const messageText = substanceInput.value.trim();
+            if (messageText) {
+                appendMessage('user', messageText);
+                substanceInput.value = '';
+                fetchSubstanceData(messageText);
+            }
+        }
 
-         {% for num_item, item in enumerate(items) %}
-            {% include "result.html" %}
-         {% end %}
+        function appendMessage(sender, text) {
+            const messageElement = document.createElement('div');
+            messageElement.classList.add('message', sender);
+            messageElement.innerHTML = text;
+            messageLog.appendChild(messageElement);
+            messageLog.scrollTop = messageLog.scrollHeight;
+        }
 
-     </div>
+        function fetchSubstanceData(substanceName) {
+            fetch('/api/substance', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ substance: substanceName }),
+            })
+            .then(response => {
+                if (!response.ok) {
+                    return response.json().then(err => { throw new Error(err.error || `HTTP error! status: ${response.status}`) });
+                }
+                return response.json();
+            })
+            .then(data => {
+                if (data.substances && data.substances.length > 0) {
+                    const substance = data.substances[0];
+                    const substanceHtml = formatSubstanceData(substance);
+                    const speechText = generateSpeechText(substance);
+                    appendMessage('bot', substanceHtml);
+                    speak(speechText);
+                } else {
+                    const errorMessage = "I'm sorry, I couldn't find any information on that substance. Please try another.";
+                    appendMessage('bot', errorMessage);
+                    speak(errorMessage);
+                }
+            })
+            .catch(error => {
+                console.error('Error fetching substance data:', error);
+                const errorMessage = error.message.includes("not found")
+                    ? "I'm sorry, I couldn't find any information on that substance. Please try another."
+                    : "There was an error retrieving the data. Please try again later.";
+                appendMessage('bot', errorMessage);
+                speak(errorMessage);
+            });
+        }
 
-   </body>
+        function formatSubstanceData(substance) {
+            let html = `I've found some information on <strong>${substance.name}</strong>. It's great that you're seeking out information to stay safe. Remember, this is for harm reduction purposes. It's always best to start with a lower dose if you're unfamiliar with a substance, and be aware of your set and setting.`;
 
- </html>
+            html += `<br><br>Here's a breakdown of dosages and durations for different ways of taking it:`;
+
+            substance.roas.forEach(roa => {
+                html += `<div class="roa"><h3>${roa.name}</h3>`;
+
+                if(roa.dose) {
+                    html += `<p><strong>Dosage (${roa.dose.units}):</strong></p><ul>`;
+                    if(roa.dose.threshold) html += `<li>A threshold dose is around ${roa.dose.threshold}.</li>`;
+                    if(roa.dose.light && roa.dose.light.min && roa.dose.light.max) html += `<li>A light dose is typically between ${roa.dose.light.min} and ${roa.dose.light.max}.</li>`;
+                    if(roa.dose.common && roa.dose.common.min && roa.dose.common.max) html += `<li>A common dose is in the range of ${roa.dose.common.min} to ${roa.dose.common.max}.</li>`;
+                    if(roa.dose.strong && roa.dose.strong.min && roa.dose.strong.max) html += `<li>A strong dose is considered to be between ${roa.dose.strong.min} and ${roa.dose.strong.max}.</li>`;
+                    if(roa.dose.heavy) html += `<li>Anything over ${roa.dose.heavy} is considered a heavy dose, so please be cautious.</li>`;
+                    html += `</ul>`;
+                }
+
+                if(roa.duration) {
+                    html += `<p><strong>Duration:</strong></p><ul>`;
+                    if(roa.duration.onset && roa.duration.onset.min && roa.duration.onset.max) html += `<li>You might start to feel the effects in about ${roa.duration.onset.min} - ${roa.duration.onset.max} ${roa.duration.onset.units}.</li>`;
+                    if(roa.duration.duration && roa.duration.duration.min && roa.duration.duration.max) html += `<li>The main effects can last from ${roa.duration.duration.min} to ${roa.duration.duration.max} ${roa.duration.duration.units}.</li>`;
+                    if(roa.duration.afterglow && roa.duration.afterglow.min && roa.duration.afterglow.max) html += `<li>You may notice an afterglow for ${roa.duration.afterglow.min} to ${roa.duration.afterglow.max} ${roa.duration.afterglow.units} after the main effects have worn off.</li>`;
+                    html += `</ul>`;
+                }
+                html += `</div>`;
+            });
+
+            html += `<br>Please be mindful of potential interactions with other substances. If you or someone you know is struggling, there are resources available that can help. Stay safe!`;
+            return html;
+        }
+
+        function generateSpeechText(substance) {
+            let text = `I've found some information on ${substance.name}. It's great that you're seeking out information to stay safe.`;
+
+            substance.roas.forEach(roa => {
+                text += ` For the ${roa.name} route.`;
+
+                if(roa.dose && roa.dose.common && roa.dose.common.min && roa.dose.common.max) {
+                    text += ` A common dose is in the range of ${roa.dose.common.min} to ${roa.dose.common.max} ${roa.dose.units}.`;
+                }
+
+                if(roa.duration && roa.duration.duration && roa.duration.duration.min && roa.duration.duration.max) {
+                    text += ` The main effects can last from ${roa.duration.duration.min} to ${roa.duration.duration.max} ${roa.duration.duration.units}.`;
+                }
+            });
+
+            text += ` Please remember to be mindful of your set and setting. Stay safe!`;
+            return text;
+        }
+
+        // Voice functionality
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (SpeechRecognition) {
+            const recognition = new SpeechRecognition();
+            recognition.continuous = false;
+            recognition.lang = 'en-US';
+            recognition.interimResults = false;
+            recognition.maxAlternatives = 1;
+
+            voiceButton.addEventListener('click', () => {
+                recognition.start();
+            });
+
+            recognition.onresult = (event) => {
+                const speechResult = event.results[0][0].transcript;
+                substanceInput.value = speechResult;
+                sendMessage();
+            };
+
+            recognition.onspeechend = () => {
+                recognition.stop();
+            };
+
+            recognition.onerror = (event) => {
+                console.error('Speech recognition error:', event.error);
+            };
+        } else {
+            voiceButton.style.display = 'none';
+        }
+
+        function speak(text) {
+            speechSynthesis.cancel();
+            const cleanText = text.replace(/<[^>]*>/g, ' ').replace(/\s\s+/g, ' ').trim();
+            const utterance = new SpeechSynthesisUtterance(cleanText);
+            speechSynthesis.speak(utterance);
+        }
+    </script>
+</body>
+</html>
